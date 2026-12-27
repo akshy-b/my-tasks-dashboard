@@ -1,76 +1,113 @@
-# 📋 My Tasks Dashboard
+# TaskFlow — Project & Task Manager
 
-A personal task manager built with Next.js, Firebase, and Tailwind CSS.
+A responsive personal productivity workspace built by **Akshy B** using Next.js, TypeScript, React, Firebase and Recharts. TaskFlow helps users organize projects, create and track tasks, visualize completion, and manage deadlines.
 
-## 🔗 Live Demo
-**URL:** https://my-tasks-dashboard-indol.vercel.app
+**Existing deployment:** [my-tasks-dashboard-indol.vercel.app](https://my-tasks-dashboard-indol.vercel.app)  
+Use **Try the interactive demo** on the sign-in screen to explore the app without creating an account. Demo changes stay in browser storage; they never write to Firestore.
 
-## 🔑 Demo Login
-Email    : demo@mytasks.com
-Password : Demo@1234
+## Screenshots
 
-## ✨ Features
-- Firebase Email/Password Authentication
-- Login & Sign Up page
-- Dashboard with 3 summary cards (Total, Completed This Week, Overdue)
-- Bar chart showing tasks by status (Recharts)
-- Projects page — Create & Delete projects
-- Project detail page — Add, Delete, filter tasks
-- Task fields: Title, Status (Todo/In Progress/Done), Priority (Low/Medium/High), Due Date
-- Responsive UI (mobile & desktop)
-- Firestore cloud storage
+![TaskFlow dashboard in interactive demo mode](docs/dashboard.jpg)
 
-## 🛠 Tech Stack
-- Next.js 14+ (App Router)
-- TypeScript
-- Tailwind CSS
-- Firebase Auth + Firestore
-- Recharts
-- Vercel
+![TaskFlow Kanban task board](docs/kanban.jpg)
 
-## 🚀 Setup Instructions
+![TaskFlow sign-in and demo entry](docs/sign-in.jpg)
 
-### 1. Clone the repo
-git clone https://github.com/Akshy-salesforce/my-tasks-dashboard.git
+## Features
+
+- Dashboard with task totals, completion rate, overdue tasks, seven-day activity chart and project progress.
+- Project and task CRUD with description, status, priority, due dates and validation.
+- Task list and draggable Kanban board, including accessible status controls.
+- Search, multi-criteria filters and sorting.
+- Monthly deadline calendar with day-by-day agenda.
+- Analytics for status, priority and project completion.
+- Firebase email/password sign-up, login, password reset, auth-state restoration and logout.
+- Real-time owner-scoped Firestore subscriptions; isolated local demo mode.
+- Light/dark mode, mobile-responsive sidebar, deletion confirmations, CSV export, and loading/error/empty states.
+- Legacy Firestore data compatibility, without a migration.
+
+## Tech stack
+
+| Layer | Technology |
+|---|---|
+| Framework | Next.js 16 App Router, React 19 |
+| Language | TypeScript |
+| UI | CSS, Tailwind CSS, React Icons |
+| Authentication | Firebase Authentication |
+| Data | Cloud Firestore + local demo storage |
+| Charts | Recharts |
+| Validation and tests | TypeScript, ESLint, Node test runner |
+
+## Getting started
+
+Use Node.js 22.6+ (Node.js 24 recommended).
+
+```bash
+git clone https://github.com/akshy-b/my-tasks-dashboard.git
 cd my-tasks-dashboard
-
-### 2. Install dependencies
-npm install
-
-### 3. Create .env.local file
-NEXT_PUBLIC_FIREBASE_API_KEY=your_api_key
-NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=your_auth_domain
-NEXT_PUBLIC_FIREBASE_PROJECT_ID=your_project_id
-NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=your_storage_bucket
-NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=your_sender_id
-NEXT_PUBLIC_FIREBASE_APP_ID=your_app_id
-
-### 4. Run locally
+npm ci
 npm run dev
+```
 
-Open http://localhost:3000
+Open [http://localhost:3000](http://localhost:3000). Choose the interactive demo to try all task-management workflows locally.
 
-## 🔥 Firebase Config
-1. Go to Firebase Console https://console.firebase.google.com
-2. Create a project
-3. Enable Authentication → Email/Password
-4. Create Firestore database (Test mode)
-5. Copy config to .env.local
+### Optional Firebase setup
 
-## 🏗 Architecture
-src/
-  app/
-    page.tsx          → Login/Signup
-    dashboard/        → Dashboard + Chart
-    projects/         → Projects list
-    projects/[id]/    → Project tasks
-  context/
-    AuthContext.tsx   → Firebase Auth
-  lib/
-    firebase.js       → Firebase config
+The existing project's public Firebase web configuration is preserved so existing deployments and user data can continue using the same project. For a separate development environment:
 
-## 🎯 Design Decisions
-- Used Firebase Firestore subcollections for tasks under projects
-- AuthContext wraps entire app for global auth state
-- Tailwind CSS for responsive design
-- Recharts for lightweight charting
+1. Create a Firebase project, add a web app, enable **Authentication → Email/Password**, and create a Firestore database.
+2. Copy `.env.example` to `.env.local` and fill in the six Firebase public web configuration values from your console. Do not put service-account keys or other secrets in public Next.js variables.
+3. Add the development and deployment domains under Firebase Authentication's authorized domains if needed.
+4. Deploy the supplied Firestore rules to the intended Firebase project, after reviewing them and testing in a non-production project. Never leave a production Firestore database with unrestricted test-mode rules.
+
+```bash
+firebase login
+firebase deploy --only firestore:rules --project YOUR_FIREBASE_PROJECT_ID
+```
+
+Alternatively, copy `firestore.rules` into Firestore → Rules in the Firebase Console and publish after reviewing. The rules file in GitHub does **not** automatically change Firebase's live rules; test them before using real user data. The app's existing project uses the `projects/{projectId}/tasks/{taskId}` data model. The new optional fields are backwards-compatible.
+
+**Security note:** The old README contained a shared demonstration login. Demo mode no longer needs a shared account. If that old account exists, disable or reset it in Firebase Authentication; removing credentials from the README does not remove them from Git history.
+
+## Data architecture
+
+```
+src/app/                    App Router pages and application layout
+src/components/             Dashboard, project cards, tasks, board, calendar, dialogs
+src/context/AuthContext.tsx Firebase Auth + local demo session
+src/context/WorkspaceContext.tsx Cloud listeners and demo/cloud CRUD
+src/lib/domain.ts           Types, validation, analytics, filtering and export
+src/lib/firebase.js         Firebase browser initialization
+firestore.rules             Owner-scoped access and field validation
+tests/domain.test.mjs       Automated core logic tests
+```
+
+Projects retain the existing `userId` owner field, plus optional description/color/timestamps. Tasks retain title, status, priority and due date, plus optional description and completion/update timestamps. Task collection reads are scoped through the parent project. Project deletion marks the project as deleting, removes its tasks in batches, then removes the parent document. If interrupted, retry deletion from Projects.
+
+Due dates use local calendar dates, rather than UTC midnight, so a task due today is not marked overdue until tomorrow. Reopening a completed task clears its completion timestamp. Dashboard and analytics are calculated from actual workspace records.
+
+## Quality checks
+
+```bash
+npm test
+npm run typecheck
+npm run lint
+npm run build
+```
+
+An optional end-to-end browser smoke test is included in `tests/browser_smoke.py`. Install Python Playwright and run `playwright install chromium`, then start the app on port 3100 and run `python tests/browser_smoke.py`. It uses the local demo and does not modify real Firebase data.
+
+The automated tests cover deadline boundaries, impossible dates, demo and analytics consistency, combined filters and sorting, completion timestamps, legacy normalization, input validation, and CSV escaping.
+
+### Production checklist
+
+- Review and deploy the provided security rules to the correct Firebase project; verify with two test accounts that each can access only its own records.
+- Confirm sign-up, password reset, cloud synchronization and deletion using a separate test account.
+- Keep the existing Vercel project/domain linked to the repository. Deploy only after successful build.
+- Verify the live demo in desktop and mobile view.
+
+## Resume summary
+
+**TaskFlow — Project & Task Management Web Application**  
+Developed a responsive productivity web app using Next.js, TypeScript, Firebase Authentication, Firestore and Recharts. Implemented project/task CRUD, live data synchronization, Kanban and calendar views, search and filters, progress analytics, and CSV export; added isolated demo mode, input validation and automated logic tests.
+

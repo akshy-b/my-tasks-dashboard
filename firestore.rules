@@ -1,0 +1,41 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function validProject(d) {
+      return d.name is string && d.name.size() > 0 && d.name.size() <= 80
+        && d.get('description', '') is string && d.get('description', '').size() <= 500
+        && d.get('color', 'violet') in ['violet', 'teal', 'blue', 'orange', 'rose']
+        && d.get('deleting', false) is bool;
+    }
+    function validTask(d) {
+      return d.title is string && d.title.size() > 0 && d.title.size() <= 120
+        && d.get('description', '') is string && d.get('description', '').size() <= 1000
+        && d.status in ['Todo', 'In Progress', 'Done']
+        && d.priority in ['Low', 'Medium', 'High']
+        && d.get('dueDate', '') is string
+        && (d.get('dueDate', '') == '' || d.get('dueDate', '').matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'));
+    }
+    function projectOwner(projectId) {
+      return signedIn() && get(/databases/$(database)/documents/projects/$(projectId)).data.userId == request.auth.uid;
+    }
+    function projectWritable(projectId) {
+      return projectOwner(projectId) && !get(/databases/$(database)/documents/projects/$(projectId)).data.get('deleting', false);
+    }
+    match /projects/{projectId} {
+      allow read: if signedIn() && resource.data.userId == request.auth.uid;
+      allow create: if signedIn() && request.resource.data.userId == request.auth.uid && validProject(request.resource.data)
+        && !request.resource.data.get('deleting', false);
+      allow update: if signedIn() && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == resource.data.userId && validProject(request.resource.data)
+        && (!resource.data.get('deleting', false) || request.resource.data.get('deleting', false));
+      allow delete: if signedIn() && resource.data.userId == request.auth.uid;
+      match /tasks/{taskId} {
+        allow read: if projectOwner(projectId);
+        allow create, update: if projectWritable(projectId) && validTask(request.resource.data);
+        allow delete: if projectOwner(projectId);
+      }
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}
