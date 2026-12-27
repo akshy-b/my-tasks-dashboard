@@ -7,7 +7,9 @@ import { cleanProject, cleanTask, completionTime, makeDemoWorkspace, normalizePr
 
 const DEMO_KEY = "taskflow-demo-workspace-v1";
 const EMPTY: WorkspaceData = { projects: [], tasks: [] };
+export type SyncStatus = "local" | "connecting" | "syncing" | "synced" | "cached" | "error";
 type Workspace = WorkspaceData & {
+  syncStatus: SyncStatus;
   loading: boolean; error: string; retry(): void;
   saveProject(draft: ProjectDraft, id?: string): Promise<void>;
   deleteProject(id: string): Promise<void>;
@@ -39,6 +41,7 @@ function SessionWorkspace({ mode, uid, children }: { mode: AuthMode; uid: string
   const demoRef = useRef(data);
   const [loading, setLoading] = useState(mode === "cloud");
   const [error, setError] = useState("");
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>(mode === "demo" ? "local" : "connecting");
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
@@ -47,6 +50,8 @@ function SessionWorkspace({ mode, uid, children }: { mode: AuthMode; uid: string
     let projects: Project[] = [];
     let projectsReady = false;
     let projectsFailed = false;
+    let projectMetadata = { fromCache: true, hasPendingWrites: false };
+    const metadata = new Map<string, { fromCache: boolean; hasPendingWrites: boolean }>();
     const taskMaps = new Map<string, Task[]>();
     const subscriptions = new Map<string, Unsubscribe>();
     const pending = new Set<string>();
@@ -56,22 +61,30 @@ function SessionWorkspace({ mode, uid, children }: { mode: AuthMode; uid: string
       const tasks = projects.flatMap(p => taskMaps.get(p.id) || []);
       setData({ projects, tasks });
       setLoading(!projectsReady || pending.size > 0);
+      const snapshots = [projectMetadata, ...metadata.values()];
+      setSyncStatus(projectsFailed || failed.size ? "error" : !projectsReady || pending.size ? "connecting" : snapshots.some(m => m.hasPendingWrites) ? "syncing" : snapshots.some(m => m.fromCache) ? "cached" : "synced");
       setError(projectsFailed ? "Unable to load projects. Check your connection or Firebase permissions." : Array.from(failed.values()).join(" "));
     }
-    const stop = onSnapshot(query(collection(db, "projects"), where("userId", "==", uid)), snap => {
+    const stop = onSnapshot(query(collection(db, "projects"), where("userId", "==", uid)), { includeMetadataChanges: true }, snap => {
       if (!active) return;
+      projectMetadata = snap.metadata;
       projects = snap.docs.map(d => normalizeProject(d.id, d.data())).sort((a, b) => b.createdAt - a.createdAt);
       projectsReady = true; projectsFailed = false;
       const wanted = new Set(projects.map(p => p.id));
+      // Local optimistic project snapshots may arrive before the create is committed.
+      // Child collection rules read the parent document on the server, so only start
+      // a new child listener after its parent has no pending writes.
+      const uncommitted = new Set(snap.docs.filter(d => d.metadata.hasPendingWrites).map(d => d.id));
       for (const [id, unsubscribe] of subscriptions) if (!wanted.has(id)) {
-        unsubscribe(); subscriptions.delete(id); taskMaps.delete(id); pending.delete(id); failed.delete(id);
+        unsubscribe(); subscriptions.delete(id); taskMaps.delete(id); pending.delete(id); failed.delete(id); metadata.delete(id);
       }
       for (const project of projects) {
-        if (subscriptions.has(project.id)) continue;
+        if (subscriptions.has(project.id) || uncommitted.has(project.id)) continue;
         const id = project.id;
         pending.add(id);
-        subscriptions.set(id, onSnapshot(collection(db, "projects", id, "tasks"), tasksSnap => {
+        subscriptions.set(id, onSnapshot(collection(db, "projects", id, "tasks"), { includeMetadataChanges: true }, tasksSnap => {
           if (!active || !subscriptions.has(id)) return;
+          metadata.set(id, tasksSnap.metadata);
           taskMaps.set(id, tasksSnap.docs.map(d => normalizeTask(d.id, id, d.data())));
           pending.delete(id); failed.delete(id); publish();
         }, err => { if (!active) return; pending.delete(id); failed.set(id, "Some tasks could not be loaded: " + friendlyError(err)); publish(); }));
@@ -147,10 +160,10 @@ function SessionWorkspace({ mode, uid, children }: { mode: AuthMode; uid: string
     const current = source().tasks.find(t => t.id === task.id && t.projectId === task.projectId);
     if (!current) throw new Error("Task not found.");
     if (current.status === status) return;
-    await saveTask({ projectId: current.projectId, title: current.title, description: current.description, priority: current.priority, dueDate: current.dueDate, status }, current);
+    await saveTask({ projectId: current.projectId, title: current.title, description: current.description, priority: current.priority, dueDate: current.dueDate, checklist: current.checklist, status }, current);
   }
   function resetDemo() { if (mode === "demo") updateDemo(makeDemoWorkspace()); }
-  return <WorkspaceContext.Provider value={{ ...data, loading, error, retry: () => { setError(""); setLoading(mode === "cloud"); setRevision(r => r + 1); }, saveProject, deleteProject: removeProject, saveTask, deleteTask: removeTask, changeStatus, resetDemo }}>{children}</WorkspaceContext.Provider>;
+  return <WorkspaceContext.Provider value={{ ...data, loading, error, syncStatus, retry: () => { setError(""); if (mode === "cloud") setSyncStatus("connecting"); setLoading(mode === "cloud"); setRevision(r => r + 1); }, saveProject, deleteProject: removeProject, saveTask, deleteTask: removeTask, changeStatus, resetDemo }}>{children}</WorkspaceContext.Provider>;
 }
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const { mode, user } = useAuth();

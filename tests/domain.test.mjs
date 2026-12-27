@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { addDays, cleanProject, cleanTask, completionTime, exportCsv, filterTasks, getStats, isOverdue, localDate, makeDemoWorkspace, normalizeProject, normalizeTask, validDate, weekActivity } from "../src/lib/domain.ts";
+import { addDays, checklistStats, cleanChecklist, cleanProject, cleanTask, completionTime, exportCsv, filterTasks, getStats, isOverdue, localDate, makeDemoWorkspace, normalizeChecklist, normalizeProject, normalizeTask, validDate, weekActivity } from "../src/lib/domain.ts";
 
 const now = new Date(2026, 11, 27, 12);
 const today = localDate(now);
@@ -51,4 +51,24 @@ test("invalid task and project inputs are rejected and whitespace trimmed", () =
 test("CSV escapes quotes, newlines and spreadsheet formula prefixes", () => {
  const csv=exportCsv([{...base,title:'=HYPERLINK("x")',description:'hello, world\nnext'}],[{id:"p",name:"A",description:"",color:"teal",createdAt:1,updatedAt:1}]);
  assert.ok(csv.includes('"\'=HYPERLINK(""x"")"'));assert.ok(csv.includes('"hello, world\nnext"'));assert.ok(csv.includes('"A"'));
+});
+
+test("checklist normalization preserves legacy compatibility and ignores malformed items", () => {
+  assert.deepEqual(normalizeChecklist(undefined), []);
+  assert.deepEqual(normalizeChecklist([{id:"a",text:" Test ",done:true},{id:"a",text:"Duplicate",done:false},{id:"b",text:" ",done:false}]),[{id:"a",text:"Test",done:true}]);
+});
+test("checklist validates IDs, length, completion type and maximum count", () => {
+  assert.throws(()=>cleanChecklist([{id:"a",text:"",done:false}]),/checklist item/);
+  assert.throws(()=>cleanChecklist([{id:"a",text:"One",done:false},{id:"a",text:"Two",done:true}]),/checklist item/);
+  assert.throws(()=>cleanChecklist(Array.from({length:11},(_,i)=>({id:String(i),text:"Step",done:false}))),/up to 10/);
+  assert.throws(()=>cleanChecklist([{id:"a",text:"a",done:"true"}]),/checklist item/);
+  assert.deepEqual(checklistStats([{id:"a",text:"One",done:true},{id:"b",text:"Two",done:false}]),{total:2,done:1,percent:50});
+  assert.deepEqual(cleanTask({...base,checklist:[{id:"x",text:" QA ",done:true}]}).checklist,[{id:"x",text:"QA",done:true}]);
+});
+test("task search includes checklist steps and CSV exports checklist progress", () => {
+  const task = {...base, checklist:[{id:"x",text:"Confirm release notes",done:true}]};
+  assert.equal(filterTasks([task],[],{search:"release notes"}).length,1);
+  const csv = exportCsv([task],[]);
+  assert.ok(csv.includes('"Checklist completed","Checklist total"'));
+  assert.ok(csv.endsWith('"1","1"'));
 });

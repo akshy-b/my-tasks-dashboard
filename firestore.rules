@@ -8,11 +8,27 @@ service cloud.firestore {
         && d.get('color', 'violet') in ['violet', 'teal', 'blue', 'orange', 'rose']
         && d.get('deleting', false) is bool;
     }
+    // Firestore Rules cannot iterate over a list; validate each of the ten permitted entries.
+    function validChecklistItem(item) {
+      return item is map && item.keys().hasAll(['id', 'text', 'done']) && item.keys().hasOnly(['id', 'text', 'done'])
+        && item.id is string && item.id.size() > 0 && item.id.size() <= 80
+        && item.text is string && item.text.size() > 0 && item.text.size() <= 150 && item.done is bool;
+    }
+    function validChecklistAt(items, i) { return items.size() <= i || validChecklistItem(items[i]); }
+    function validChecklist(items) {
+      return items is list && items.size() <= 10
+        && validChecklistAt(items, 0) && validChecklistAt(items, 1)
+        && validChecklistAt(items, 2) && validChecklistAt(items, 3)
+        && validChecklistAt(items, 4) && validChecklistAt(items, 5)
+        && validChecklistAt(items, 6) && validChecklistAt(items, 7)
+        && validChecklistAt(items, 8) && validChecklistAt(items, 9);
+    }
     function validTask(d) {
       return d.title is string && d.title.size() > 0 && d.title.size() <= 120
         && d.get('description', '') is string && d.get('description', '').size() <= 1000
         && d.status in ['Todo', 'In Progress', 'Done']
         && d.priority in ['Low', 'Medium', 'High']
+        && validChecklist(d.get('checklist', []))
         && d.get('dueDate', '') is string
         && (d.get('dueDate', '') == '' || d.get('dueDate', '').matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'));
     }
